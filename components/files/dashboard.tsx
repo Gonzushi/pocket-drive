@@ -6,9 +6,6 @@ import {
   ArrowUpFromLine,
   Check,
   CloudUpload,
-  File,
-  FileText,
-  Image as ImageIcon,
   LoaderCircle,
   LockKeyhole,
   Plus,
@@ -38,6 +35,7 @@ import type {
 import { droppedFiles, type UploadSource } from '@/lib/client/drop';
 import Modal from '../ui/modal';
 import { useExplorer } from './explorer-context';
+import FileThumbnail from './file-thumbnail';
 import FolderTree from './folder-tree';
 import ItemMenu from './item-menu';
 import MoveDialog from './move-dialog';
@@ -824,74 +822,59 @@ export default function Dashboard() {
             </div>
           </div>
         )}
-        <div className="file-table explorer-table">
-          <div className="table-head">
-            <input
-              type="checkbox"
-              aria-label="Select all visible items"
-              disabled={loading || !visibleItems.length}
-              checked={
-                !!visibleItems.length &&
-                visibleItems
+        <div className="drive-grid">
+          {!loading && visibleItems.length > 0 && (
+            <label className="drive-grid-select">
+              <input
+                type="checkbox"
+                aria-label="Select all visible items"
+                checked={visibleItems
                   .slice(0, 100)
-                  .every((item) => selected.some((current) => current.id === item.id))
-              }
-              onChange={(event) =>
-                setSelected(event.target.checked ? visibleItems.slice(0, 100) : [])
-              }
-            />
-            <span>NAME</span>
-            <span>SIZE</span>
-            <span>UPLOADED</span>
-            <span className="right">ACTIONS</span>
-          </div>
+                  .every((item) => selected.some((current) => current.id === item.id))}
+                onChange={(event) =>
+                  setSelected(event.target.checked ? visibleItems.slice(0, 100) : [])
+                }
+              />
+              Select visible items
+            </label>
+          )}
           {!loading &&
             folders.map((folder) => {
               const item: DriveItem = { id: folder.id, name: folder.name, type: 'folder' };
+              const checked = selected.some((current) => current.id === folder.id);
               return (
-                <div
-                  className={`file-row folder-row ${selected.some((current) => current.id === folder.id) ? 'row-selected' : ''}`}
-                  key={folder.id}
-                >
-                  <input
-                    type="checkbox"
-                    aria-label={`Select folder ${folder.name}`}
-                    checked={selected.some((current) => current.id === folder.id)}
-                    onChange={() => toggle(item)}
-                  />
+                <article className="drive-card" data-selected={checked} key={folder.id}>
                   <button
-                    className="file-name folder-open"
+                    className="drive-card-open"
                     onClick={() => navigate(folder.id)}
                     aria-label={`Open folder ${folder.name}`}
                   >
-                    <span className="file-type-icon folder">
-                      <FolderClosed size={22} />
+                    <span className="drive-card-thumbnail folder" aria-hidden="true">
+                      <FolderClosed size={34} />
                     </span>
-                    <span className="file-name-text">
-                      <strong title={folder.name}>{folder.name}</strong>
-                      <span className="small muted">
-                        {folder.item_count} {folder.item_count === 1 ? 'item' : 'items'}
-                      </span>
-                      {showLocations && (
-                        <span className="result-location" title={folder.location}>
-                          {folder.location}
-                        </span>
-                      )}
-                    </span>
+                    <strong title={folder.name}>{folder.name}</strong>
                   </button>
-                  <span className="file-size">Folder</span>
-                  <span className="file-date">{formatDate(folder.created_at)}</span>
-                  <div className="file-actions">
-                    {showLocations && (
-                      <button
-                        className="icon-button"
-                        title="Open location"
-                        aria-label={`Open location of ${folder.name}`}
-                        onClick={() => navigate(folder.parent_id || 'root')}
-                      >
-                        <FolderInput size={17} />
-                      </button>
-                    )}
+                  {showLocations && (
+                    <button
+                      className="result-location"
+                      title={folder.location}
+                      aria-label={`Open location of ${folder.name}`}
+                      onClick={() => navigate(folder.parent_id || 'root')}
+                    >
+                      <FolderInput size={13} />
+                      <span>{folder.location}</span>
+                    </button>
+                  )}
+                  <div className="drive-card-footer">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select folder ${folder.name}`}
+                      checked={checked}
+                      onChange={() => toggle(item)}
+                    />
+                    <span className="small muted">
+                      {folder.item_count} {folder.item_count === 1 ? 'item' : 'items'}
+                    </span>
                     <ItemMenu
                       item={item}
                       onRename={() => beginRename(item)}
@@ -899,7 +882,7 @@ export default function Dashboard() {
                       onDelete={() => setFolderTarget(folder)}
                     />
                   </div>
-                </div>
+                </article>
               );
             })}
           {loading ? (
@@ -938,73 +921,52 @@ export default function Dashboard() {
           ) : (
             files.map((file) => {
               const item: DriveItem = { id: file.id, name: file.name, type: 'file' };
+              const checked = selected.some((current) => current.id === file.id);
+              const openPreview = () =>
+                setPreview({ files: [...files], id: file.id, listing, total });
               return (
-                <div
-                  className={`file-row ${selected.some((current) => current.id === file.id) ? 'row-selected' : ''}`}
-                  key={file.id}
-                >
-                  <input
-                    type="checkbox"
-                    aria-label={`Select file ${file.name}`}
-                    checked={selected.some((current) => current.id === file.id)}
-                    onChange={() => toggle(item)}
-                  />
-                  <div className="file-name">
-                    <span className={`file-type-icon ${file.kind}`}>
-                      {file.kind === 'image' ? (
-                        <ImageIcon size={21} />
-                      ) : file.kind === 'document' ? (
-                        <FileText size={21} />
-                      ) : (
-                        <File size={21} />
-                      )}
+                <article className="drive-card" data-selected={checked} key={file.id}>
+                  <button
+                    className="drive-card-open"
+                    title={`Preview ${file.name}`}
+                    aria-label={`Preview ${file.name}`}
+                    onClick={openPreview}
+                  >
+                    <FileThumbnail key={`${file.name}:${file.checksum}`} file={file} />
+                    <strong title={file.name}>{file.name}</strong>
+                  </button>
+                  {showLocations && (
+                    <button
+                      className="result-location"
+                      title={file.location}
+                      aria-label={`Open location of ${file.name}`}
+                      onClick={() => navigate(file.folder_id || 'root')}
+                    >
+                      <FolderInput size={13} />
+                      <span>{file.location}</span>
+                    </button>
+                  )}
+                  <div className="drive-card-footer">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select file ${file.name}`}
+                      checked={checked}
+                      onChange={() => toggle(item)}
+                    />
+                    <span className="small muted" title={formatDate(file.created_at)}>
+                      {formatBytes(file.size)}
                     </span>
-                    <span className="file-name-text">
-                      <button
-                        className="file-preview-trigger"
-                        title={`Preview ${file.name}`}
-                        aria-label={`Preview ${file.name}`}
-                        onClick={() =>
-                          setPreview({ files: [...files], id: file.id, listing, total })
-                        }
-                      >
-                        {file.name}
-                      </button>
-                      <span className="small muted">
-                        {file.name.split('.').length > 1
-                          ? file.name.split('.').pop()?.toUpperCase().slice(0, 12)
-                          : 'FILE'}
-                        <span className="mobile-size"> · {formatBytes(file.size)}</span>
-                      </span>
-                      {showLocations && (
-                        <button
-                          className="result-location"
-                          title={`${file.location} · Open location`}
-                          aria-label={`Open location of ${file.name}`}
-                          onClick={() => navigate(file.folder_id || 'root')}
-                        >
-                          <FolderInput size={12} />
-                          <span>{file.location}</span>
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                  <span className="file-size">{formatBytes(file.size)}</span>
-                  <span className="file-date">{formatDate(file.created_at)}</span>
-                  <div className="file-actions">
                     <a
                       className="icon-button"
                       href={`/api/files/${file.id}/download`}
                       aria-label={`Download ${file.name}`}
                       title="Download"
                     >
-                      <ArrowDownToLine size={18} />
+                      <ArrowDownToLine size={17} />
                     </a>
                     <ItemMenu
                       item={item}
-                      onPreview={() =>
-                        setPreview({ files: [...files], id: file.id, listing, total })
-                      }
+                      onPreview={openPreview}
                       onRename={() => beginRename(item)}
                       onMove={() => setMoveSelection([item])}
                       onDelete={() => {
@@ -1013,7 +975,7 @@ export default function Dashboard() {
                       }}
                     />
                   </div>
-                </div>
+                </article>
               );
             })
           )}

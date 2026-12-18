@@ -119,6 +119,9 @@ export default function PreviewImage({ url, name }: { url: string; name: string 
       </div>
       <div
         className="preview-image-canvas pro-image-canvas"
+        data-image-panning={
+          width * scale > bounds.width || height * scale > bounds.height || undefined
+        }
         ref={box}
         onPointerDown={start}
         onPointerMove={move}

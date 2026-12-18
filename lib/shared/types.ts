@@ -1,3 +1,5 @@
+export const FILE_PAGE_SIZE = 50;
+
 export interface FileItem {
   id: string;
   name: string;

@@ -12,6 +12,12 @@ There are no public file links. The download URL returned by the API still requi
 
 Folder uploads process one file at a time and display each relative path in the upload panel. Existing folders with the same path are reused; repeated files are kept as separate uploads. A partial failure does not undo successful files. Up to 5,000 files can be selected per UI batch, and folders can be nested up to 32 levels (10,000 folders per drive). Browser directory selection exposes file paths, so empty subfolders are not included; use **New folder** to create empty folders.
 
+### Browse photos and videos
+
+Folders and files appear in a grid. Photo cards display the image, and video cards show a still frame when your browser can decode the original video. If a thumbnail is unavailable, the card shows a file icon. Select a card to open its preview.
+
+From a photo or video preview, swipe left for the previous photo or video and right for the next one. The first and last items wrap around, including items farther down the same filtered and sorted results. You can also use the Previous and Next buttons or your keyboard’s arrow keys. Pinch an image to zoom, then drag it to pan. Use the video controls to adjust playback.
+
 ### Refresh-safe uploads
 
 After selecting files or a folder, the website saves the source files and queue in this browser using IndexedDB. **Keep the tab open during Preparing uploads**; a refresh before this atomic preparation finishes may require selecting the files again. Once the panel says **Uploading files**, refresh or reopen Pocket Drive on the same origin, browser, and profile to continue automatically. It resumes from the last server-confirmed chunk, and completed files are not uploaded twice. A chunk interrupted during refresh may be sent again.

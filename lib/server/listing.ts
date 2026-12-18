@@ -1,7 +1,7 @@
 import { db } from './db';
 import { parentId, trail } from './folders';
 import { HttpError } from './http';
-import type { FileItem, FolderItem, TreeFolder } from '../shared/types';
+import { FILE_PAGE_SIZE, type FileItem, type FolderItem, type TreeFolder } from '../shared/types';
 
 const registered = new WeakSet<object>();
 export function listFiles(params: URLSearchParams) {
@@ -66,9 +66,9 @@ export function listFiles(params: URLSearchParams) {
     .get(...values) as { total: number };
   const files = database
     .prepare(
-      `${prefix}SELECT id, name, size, mime_type, kind, checksum, created_at, folder_id FROM files WHERE ${where} ORDER BY ${ordering} LIMIT 50 OFFSET ?`,
+      `${prefix}SELECT id, name, size, mime_type, kind, checksum, created_at, folder_id FROM files WHERE ${where} ORDER BY ${ordering} LIMIT ? OFFSET ?`,
     )
-    .all(...values, offset) as unknown as FileItem[];
+    .all(...values, FILE_PAGE_SIZE, offset) as unknown as FileItem[];
   const folderSort =
     sort === 'date'
       ? `created_at ${direction}`
@@ -109,7 +109,7 @@ export function listFiles(params: URLSearchParams) {
     files: files.map((file) => ({ ...file, location: location(file.folder_id) })),
     total: count.total,
     offset,
-    limit: 50,
+    limit: FILE_PAGE_SIZE,
     folders: folders.map((item) => ({ ...item, location: location(item.parent_id) })),
     breadcrumbs,
   };

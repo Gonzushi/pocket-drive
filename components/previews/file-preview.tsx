@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type TouchEvent } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowDownToLine,
@@ -19,8 +19,8 @@ import Link from 'next/link';
 import PreviewMedia, { usePrepared } from './preview-media';
 import ImagePreview from './preview-image';
 import { formatBytes, formatDate } from '@/lib/client/client';
-import type { FileItem } from '@/lib/shared/types';
-import type { PreviewKind } from '@/lib/shared/preview-kind';
+import { FILE_PAGE_SIZE, type FileItem } from '@/lib/shared/types';
+import { previewType, type PreviewKind } from '@/lib/shared/preview-kind';
 const PreviewCode = dynamic(() => import('./preview-code'), {
   ssr: false,
   loading: () => <Loading />,
@@ -291,6 +291,11 @@ function PreviewBody({ file }: { file: FileItem }) {
     );
   return <Loading />;
 }
+function isVisualMedia(file: FileItem) {
+  const { kind } = previewType(file.name);
+  return kind === 'image' || kind === 'video';
+}
+
 export default function FilePreview({
   files: initialFiles,
   initialId,
@@ -304,24 +309,28 @@ export default function FilePreview({
   total: number;
   onClose: () => void;
 }) {
-  const [files, setFiles] = useState(initialFiles);
-  const [total, setTotal] = useState(initialTotal);
-  const [index, setIndex] = useState(
-    Math.max(
+  const [current, setCurrent] = useState(() => {
+    const index = Math.max(
       0,
       initialFiles.findIndex((file) => file.id === initialId),
-    ),
-  );
+    );
+    return { index, file: initialFiles[index] };
+  });
+  const { index, file } = current;
+  const [mediaGallery] = useState(() => isVisualMedia(file));
+  const [total, setTotal] = useState(initialTotal);
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
-  const file = files[index];
   const [details, setDetails] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const paging = useRef<AbortController | null>(null);
-  const offset = useRef(initialFiles.length);
-  const [loadedOffset, setLoadedOffset] = useState(initialFiles.length);
+  const lastPage = useRef<{ offset: number; files: FileItem[] } | null>(null);
+  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
+  const canNavigate =
+    total > initialFiles.length ||
+    initialFiles.some((item) => item.id !== file.id && (!mediaGallery || isVisualMedia(item)));
   useEffect(() => {
     const dialog = ref.current!;
     const trigger = window.document.activeElement as HTMLElement | null;
@@ -331,40 +340,56 @@ export default function FilePreview({
     window.document.body.style.overflow = 'hidden';
     return () => {
       paging.current?.abort();
+      paging.current = null;
       window.document.body.style.overflow = overflow;
       dialog.close();
       trigger?.focus({ preventScroll: true });
       window.scrollTo({ ...scroll, behavior: 'instant' });
     };
   }, []);
-  async function nextFile() {
-    if (index + 1 < files.length) {
-      setIndex(index + 1);
-      return;
-    }
-    if (paging.current || offset.current >= total) return;
+  const canGoBack = mediaGallery ? canNavigate : index > 0;
+  const canGoForward = mediaGallery ? canNavigate : index + 1 < total;
+
+  async function navigate(direction: -1 | 1) {
+    if (paging.current || !(direction < 0 ? canGoBack : canGoForward)) return;
     const controller = new AbortController();
     paging.current = controller;
-    setBusy(true);
     setError('');
+    let count = total;
+    let position = index;
     try {
-      let fresh: FileItem[] = [];
-      do {
-        const response = await readJson<{ files: FileItem[]; total: number }>(
-          `/api/files?${listing}&offset=${offset.current}`,
-          controller.signal,
-        );
-        offset.current += response.files.length;
-        setLoadedOffset(offset.current);
-        setTotal(response.total);
-        fresh = response.files.filter((item) => !files.some((loaded) => loaded.id === item.id));
-        if (!response.files.length) break;
-        if (fresh.length) {
-          setFiles((previous) => [...previous, ...fresh]);
-          setIndex(index + 1);
-          break;
+      for (let checked = 1; checked < count; checked++) {
+        position += direction;
+        if (!mediaGallery && (position < 0 || position >= count)) return;
+        position = (position + count) % count;
+        let candidate = initialFiles[position];
+        if (!candidate) {
+          const offset = Math.floor(position / FILE_PAGE_SIZE) * FILE_PAGE_SIZE;
+          if (lastPage.current?.offset !== offset) {
+            setBusy(true);
+            const response = await readJson<{ files: FileItem[]; total: number }>(
+              `/api/files?${listing}&offset=${offset}`,
+              controller.signal,
+            );
+            if (controller.signal.aborted) return;
+            count = response.total;
+            setTotal(count);
+            lastPage.current = { offset, files: response.files };
+            if (position >= count) {
+              // The listing shrank while preview was open. Retry from its boundary.
+              if (!mediaGallery) return;
+              position = direction < 0 ? count : -1;
+              checked--;
+              continue;
+            }
+          }
+          candidate = lastPage.current.files[position - offset];
         }
-      } while (offset.current < total && !controller.signal.aborted);
+        if (candidate && candidate.id !== file.id && (!mediaGallery || isVisualMedia(candidate))) {
+          setCurrent({ index: position, file: candidate });
+          return;
+        }
+      }
     } catch (error) {
       if (!controller.signal.aborted) setError((error as Error).message);
     } finally {
@@ -373,6 +398,33 @@ export default function FilePreview({
         setBusy(false);
       }
     }
+  }
+  function startSwipe(event: TouchEvent<HTMLDivElement>) {
+    swipe.current = null;
+    if (!mediaGallery || event.touches.length !== 1) return;
+    const target = event.target as HTMLElement;
+    if (
+      !target.closest('.pro-image-canvas, .pro-media-stage, .preview-message, .preview-fallback') ||
+      target.closest('button, a, input, select, [data-image-panning]')
+    )
+      return;
+    const touch = event.touches[0];
+    const video = target.closest('video');
+    // Native controls are retargeted to the video element in some browsers.
+    if (video && touch.clientY >= video.getBoundingClientRect().bottom - 54) return;
+    swipe.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+  }
+  function finishSwipe(event: TouchEvent<HTMLDivElement>) {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start || event.touches.length) return;
+    const touch = Array.from(event.changedTouches).find(
+      ({ identifier }) => identifier === start.id,
+    );
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) >= Math.abs(dy) * 1.5) void navigate(dx < 0 ? -1 : 1);
   }
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -388,11 +440,11 @@ export default function FilePreview({
         return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        setIndex((current) => Math.max(0, current - 1));
+        void navigate(-1);
       }
       if (event.key === 'ArrowRight') {
         event.preventDefault();
-        void nextFile();
+        void navigate(1);
       }
     };
     const dialog = ref.current!;
@@ -463,27 +515,35 @@ export default function FilePreview({
           <button
             className="button secondary"
             aria-label="Previous file"
-            disabled={index === 0 || busy}
-            onClick={() => setIndex(index - 1)}
+            disabled={busy || !canGoBack}
+            onClick={() => void navigate(-1)}
           >
             <ChevronLeft size={18} />
             Previous
           </button>
           <span className="small muted" role="status">
-            {error || (busy ? 'Loading next files…' : 'Files in this view')}
+            {error ||
+              (busy ? 'Loading files…' : mediaGallery ? 'Photos & videos' : 'Files in this view')}
           </span>
           <button
             className="button secondary"
             aria-label="Next file"
-            disabled={busy || (index + 1 >= files.length && loadedOffset >= total)}
-            onClick={() => void nextFile()}
+            disabled={busy || !canGoForward}
+            onClick={() => void navigate(1)}
           >
             Next
             <ChevronRight size={18} />
           </button>
         </div>
         <div className="preview-workspace">
-          <div className="preview-body">
+          <div
+            className="preview-body"
+            onTouchStart={startSwipe}
+            onTouchEnd={finishSwipe}
+            onTouchCancel={() => {
+              swipe.current = null;
+            }}
+          >
             <PreviewBody key={file.id} file={file} />
           </div>
           {details && (
