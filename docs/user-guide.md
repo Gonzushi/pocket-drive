@@ -16,7 +16,7 @@ Folder uploads process one file at a time and display each relative path in the 
 
 Folders and files appear in a grid. Photo cards display the image, and video cards show a still frame when your browser can decode the original video. If a thumbnail is unavailable, the card shows a file icon. Select a card to open its preview.
 
-From a photo or video preview, swipe left for the previous photo or video and right for the next one. The first and last items wrap around, including items farther down the same filtered and sorted results. You can also use the Previous and Next buttons or your keyboard’s arrow keys. Pinch an image to zoom, then drag it to pan. Use the video controls to adjust playback.
+From a photo or video preview, swipe left for the previous photo or video and right for the next one. The first and last items wrap around, including items farther down the same filtered and sorted results. You can also use the Previous and Next buttons or your keyboard’s arrow keys. When a photo is zoomed in, dragging pans the image instead. Tap **Fit to screen** to swipe between photos again. Use the video controls to adjust playback.
 
 ### Refresh-safe uploads
 

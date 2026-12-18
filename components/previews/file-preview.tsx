@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useRef, useState, type TouchEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent, type TouchEvent } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowDownToLine,
@@ -327,7 +327,9 @@ export default function FilePreview({
   const [error, setError] = useState('');
   const paging = useRef<AbortController | null>(null);
   const lastPage = useRef<{ offset: number; files: FileItem[] } | null>(null);
-  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
+  type SwipeStart = { id: number; x: number; y: number };
+  const imageSwipe = useRef<SwipeStart | null>(null);
+  const mediaSwipe = useRef<SwipeStart | null>(null);
   const canNavigate =
     total > initialFiles.length ||
     initialFiles.some((item) => item.id !== file.id && (!mediaGallery || isVisualMedia(item)));
@@ -399,32 +401,54 @@ export default function FilePreview({
       }
     }
   }
-  function startSwipe(event: TouchEvent<HTMLDivElement>) {
-    swipe.current = null;
-    if (!mediaGallery || event.touches.length !== 1) return;
-    const target = event.target as HTMLElement;
+  function navigateFromSwipe(start: SwipeStart, x: number, y: number) {
+    const dx = x - start.x;
+    const dy = y - start.y;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) >= Math.abs(dy) * 1.5) void navigate(dx < 0 ? -1 : 1);
+  }
+  function startImageSwipe(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== 'touch') return;
+    imageSwipe.current = null;
+    const target = event.target as Element;
     if (
-      !target.closest('.pro-image-canvas, .pro-media-stage, .preview-message, .preview-fallback') ||
-      target.closest('button, a, input, select, [data-image-panning]')
+      !event.isPrimary ||
+      !mediaGallery ||
+      !target.closest('.pro-image-canvas') ||
+      target.closest('[data-image-panning]')
+    )
+      return;
+    // The image captures this pointer for pinch and pan; use that same event stream for swipes.
+    imageSwipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  }
+  function finishImageSwipe(event: PointerEvent<HTMLDivElement>) {
+    const start = imageSwipe.current;
+    if (!start || start.id !== event.pointerId) return;
+    imageSwipe.current = null;
+    navigateFromSwipe(start, event.clientX, event.clientY);
+  }
+  function startMediaSwipe(event: TouchEvent<HTMLDivElement>) {
+    mediaSwipe.current = null;
+    if (!mediaGallery || event.touches.length !== 1) return;
+    const target = event.target as Element;
+    if (
+      !target.closest('.pro-media-stage, .preview-message, .preview-fallback') ||
+      target.closest('.pro-image-canvas, button, a, input, select')
     )
       return;
     const touch = event.touches[0];
     const video = target.closest('video');
     // Native controls are retargeted to the video element in some browsers.
     if (video && touch.clientY >= video.getBoundingClientRect().bottom - 54) return;
-    swipe.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+    mediaSwipe.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
   }
-  function finishSwipe(event: TouchEvent<HTMLDivElement>) {
-    const start = swipe.current;
-    swipe.current = null;
+  function finishMediaSwipe(event: TouchEvent<HTMLDivElement>) {
+    const start = mediaSwipe.current;
+    mediaSwipe.current = null;
     if (!start || event.touches.length) return;
     const touch = Array.from(event.changedTouches).find(
       ({ identifier }) => identifier === start.id,
     );
-    if (!touch) return;
-    const dx = touch.clientX - start.x;
-    const dy = touch.clientY - start.y;
-    if (Math.abs(dx) >= 48 && Math.abs(dx) >= Math.abs(dy) * 1.5) void navigate(dx < 0 ? -1 : 1);
+    if (touch) navigateFromSwipe(start, touch.clientX, touch.clientY);
   }
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -538,10 +562,15 @@ export default function FilePreview({
         <div className="preview-workspace">
           <div
             className="preview-body"
-            onTouchStart={startSwipe}
-            onTouchEnd={finishSwipe}
+            onPointerDown={startImageSwipe}
+            onPointerUp={finishImageSwipe}
+            onPointerCancel={() => {
+              imageSwipe.current = null;
+            }}
+            onTouchStart={startMediaSwipe}
+            onTouchEnd={finishMediaSwipe}
             onTouchCancel={() => {
-              swipe.current = null;
+              mediaSwipe.current = null;
             }}
           >
             <PreviewBody key={file.id} file={file} />
